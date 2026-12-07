@@ -23,6 +23,17 @@
       <a href="./profile.html" class="btn btn-secondary">Edit Profil</a>
     </div>
 
+    <div class="reminder-bar">
+      <div>
+        <div class="reminder-info"><strong>Pengingat Jadwal PulsePlan</strong></div>
+        <div id="reminderStatus" class="reminder-status">Memeriksa status aplikasi...</div>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button type="button" id="enableNotifBtn" class="btn-reminder">Aktifkan Notifikasi</button>
+        <button type="button" id="testNotifBtn" class="btn-secondary">Tes Notif</button>
+      </div>
+    </div>
+
     <div id="alertBox" class="alert alert-error"></div>
 
     <form id="scheduleForm">
@@ -73,6 +84,7 @@
   <script>
     let currentUser = null;
     let activeTimezone = 'Asia/Jakarta';
+    let todaySchedulesCache = [];
 
     const alertBox = document.getElementById('alertBox');
     const scheduleForm = document.getElementById('scheduleForm');
@@ -83,6 +95,17 @@
     const notesInput = document.getElementById('scheduleNotes');
     const filterDateInput = document.getElementById('filterDate');
     const scheduleListEl = document.getElementById('scheduleList');
+    const reminderStatusEl = document.getElementById('reminderStatus');
+    const enableNotifBtn = document.getElementById('enableNotifBtn');
+    const testNotifBtn = document.getElementById('testNotifBtn');
+
+    function isAppInstalled() {
+      return (
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: fullscreen)').matches ||
+        window.navigator.standalone === true
+      );
+    }
 
     function showError(msg) {
       alertBox.textContent = msg;
@@ -94,20 +117,35 @@
       alertBox.classList.remove('show');
     }
 
-    function getTodayInTimezone(tz) {
+    function getNowPartsInTimezone(tz) {
       try {
         const parts = new Intl.DateTimeFormat('en-CA', {
           timeZone: tz,
           year: 'numeric',
           month: '2-digit',
           day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
         }).formatToParts(new Date());
+
         const y = parts.find((p) => p.type === 'year')?.value;
         const m = parts.find((p) => p.type === 'month')?.value;
         const d = parts.find((p) => p.type === 'day')?.value;
-        return `${y}-${m}-${d}`;
+        const hour = parts.find((p) => p.type === 'hour')?.value;
+        const minute = parts.find((p) => p.type === 'minute')?.value;
+
+        return {
+          dateStr: `${y}-${m}-${d}`,
+          timeStr: `${hour}:${minute}`,
+        };
       } catch {
-        return new Date().toISOString().slice(0, 10);
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        return {
+          dateStr: now.toISOString().slice(0, 10),
+          timeStr: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+        };
       }
     }
 
@@ -118,6 +156,143 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
     }
+
+    function updateReminderStatusUI() {
+      const installed = isAppInstalled();
+
+      if (!('Notification' in window)) {
+        reminderStatusEl.textContent = 'Browser ini tidak mendukung notifikasi.';
+        enableNotifBtn.disabled = true;
+        testNotifBtn.disabled = true;
+        return;
+      }
+
+      if (!installed) {
+        reminderStatusEl.textContent = 'Instal aplikasi PulsePlan dulu agar notifikasi aplikasi aktif.';
+        enableNotifBtn.disabled = true;
+        testNotifBtn.disabled = true;
+        return;
+      }
+
+      if (Notification.permission === 'granted') {
+        reminderStatusEl.textContent = 'Aktif di aplikasi terinstal · Memantau jadwal sesuai jam.';
+        enableNotifBtn.textContent = 'Notifikasi Aktif';
+        enableNotifBtn.disabled = true;
+        testNotifBtn.disabled = false;
+      } else if (Notification.permission === 'denied') {
+        reminderStatusEl.textContent = 'Izin notifikasi diblokir di pengaturan perangkat/browser.';
+        enableNotifBtn.disabled = true;
+        testNotifBtn.disabled = true;
+      } else {
+        reminderStatusEl.textContent = 'Aplikasi sudah terinstal · Klik tombol untuk mengaktifkan pengingat.';
+        enableNotifBtn.disabled = false;
+        testNotifBtn.disabled = true;
+      }
+    }
+
+    async function sendAppNotification(title, body, tag) {
+      if (!isAppInstalled()) return;
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+
+      const iconUrl = new URL('./icons/icon-192.png', window.location.href).href;
+      const targetUrl = new URL('./dashboard.html', window.location.href).href;
+
+      const options = {
+        body,
+        icon: iconUrl,
+        badge: iconUrl,
+        tag: tag || `pulseplan-${Date.now()}`,
+        renotify: true,
+        data: { url: targetUrl },
+      };
+
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg && reg.active) {
+          await reg.showNotification(title, options);
+          return;
+        }
+      }
+
+      new Notification(title, options);
+    }
+
+    function hasNotifiedToday(scheduleId, dateStr, timeStr) {
+      const key = `pulseplan_notified_${currentUser?.id}_${dateStr}`;
+      const sentList = JSON.parse(localStorage.getItem(key) || '[]');
+      return sentList.includes(`${scheduleId}_${timeStr}`);
+    }
+
+    function markNotifiedToday(scheduleId, dateStr, timeStr) {
+      if (!currentUser) return;
+      const key = `pulseplan_notified_${currentUser.id}_${dateStr}`;
+      const sentList = JSON.parse(localStorage.getItem(key) || '[]');
+      const token = `${scheduleId}_${timeStr}`;
+      if (!sentList.includes(token)) {
+        sentList.push(token);
+        localStorage.setItem(key, JSON.stringify(sentList));
+      }
+    }
+
+    async function refreshTodaySchedulesForReminder() {
+      if (!currentUser) return;
+      const { dateStr } = getNowPartsInTimezone(activeTimezone);
+
+      const { data } = await sb
+        .from('schedules')
+        .select('id, title, schedule_date, schedule_time, start_time, notes, is_completed')
+        .eq('user_id', currentUser.id)
+        .eq('schedule_date', dateStr)
+        .eq('is_completed', false);
+
+      todaySchedulesCache = data || [];
+    }
+
+    async function checkDueSchedules() {
+      if (!isAppInstalled()) return;
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      if (!currentUser || !todaySchedulesCache.length) return;
+
+      const { dateStr, timeStr } = getNowPartsInTimezone(activeTimezone);
+
+      for (const item of todaySchedulesCache) {
+        const rawTime = item.schedule_time || item.start_time || '';
+        const itemHHMM = String(rawTime).slice(0, 5);
+        if (!itemHHMM || itemHHMM !== timeStr) continue;
+        if (hasNotifiedToday(item.id, dateStr, itemHHMM)) continue;
+
+        const bodyText = item.notes
+          ? `Jam ${itemHHMM} · ${item.notes}`
+          : `Waktunya jadwal: ${item.title} (${itemHHMM})`;
+
+        await sendAppNotification(`PulsePlan — ${item.title}`, bodyText, `sched-${item.id}-${dateStr}-${itemHHMM}`);
+        markNotifiedToday(item.id, dateStr, itemHHMM);
+      }
+    }
+
+    enableNotifBtn.addEventListener('click', async () => {
+      if (!isAppInstalled()) {
+        showError('Notifikasi hanya dapat diaktifkan setelah PulsePlan diinstal sebagai aplikasi.');
+        return;
+      }
+      if (!('Notification' in window)) return;
+
+      const permission = await Notification.requestPermission();
+      updateReminderStatusUI();
+
+      if (permission === 'granted') {
+        await refreshTodaySchedulesForReminder();
+        await checkDueSchedules();
+      }
+    });
+
+    testNotifBtn.addEventListener('click', async () => {
+      await sendAppNotification(
+        'PulsePlan — Pengingat Aktif',
+        'Notifikasi pengingat jadwal PulsePlan sudah berfungsi di aplikasi terinstal.',
+        'pulseplan-test'
+      );
+    });
 
     async function loadSchedules(selectedDate) {
       if (!currentUser) return;
@@ -136,6 +311,11 @@
         showError(`Gagal memuat jadwal: ${error.message}`);
         scheduleListEl.innerHTML = '<p class="empty-state">Tidak dapat memuat jadwal.</p>';
         return;
+      }
+
+      const { dateStr: todayStr } = getNowPartsInTimezone(activeTimezone);
+      if (selectedDate === todayStr) {
+        await refreshTodaySchedulesForReminder();
       }
 
       if (!data || data.length === 0) {
@@ -278,12 +458,27 @@
       document.getElementById('greeting').textContent = `Halo, ${displayName}`;
       document.getElementById('timezoneText').textContent = `Zona waktu aktif: ${activeTimezone}`;
 
-      const todayStr = getTodayInTimezone(activeTimezone);
+      const { dateStr: todayStr } = getNowPartsInTimezone(activeTimezone);
       dateInput.value = todayStr;
       filterDateInput.value = todayStr;
 
+      updateReminderStatusUI();
       await loadSchedules(todayStr);
+      await checkDueSchedules();
+
+      setInterval(async () => {
+        updateReminderStatusUI();
+        await checkDueSchedules();
+      }, 20000);
+
+      setInterval(async () => {
+        await refreshTodaySchedulesForReminder();
+      }, 300000);
     }
+
+    window.addEventListener('appinstalled', () => {
+      updateReminderStatusUI();
+    });
 
     loadDashboard();
   </script>
