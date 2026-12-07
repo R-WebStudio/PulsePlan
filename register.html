@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daftar — PulsePlan</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#020617" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="card">
+    <img src="./icons/icon-192.png" alt="Logo PulsePlan" class="app-logo" onerror="this.style.display='none'" />
+    <h1>Buat Akun PulsePlan</h1>
+    <p class="subtitle">Daftar mandiri untuk menyimpan jadwal dan progres akun Anda.</p>
+
+    <div id="alertBox" class="alert"></div>
+
+    <form id="registerForm">
+      <div class="form-group">
+        <label for="fullName">Nama Lengkap</label>
+        <input type="text" id="fullName" required placeholder="Contoh: Budi Santoso" />
+      </div>
+
+      <div class="form-group">
+        <label for="email">Email</label>
+        <input type="email" id="email" required placeholder="nama@email.com" />
+      </div>
+
+      <div class="form-group">
+        <label for="password">Kata Sandi</label>
+        <input type="password" id="password" required minlength="6" placeholder="Minimal 6 karakter" />
+      </div>
+
+      <div class="form-group">
+        <label for="timezone">Zona Waktu</label>
+        <select id="timezone"></select>
+      </div>
+
+      <button type="submit" id="submitBtn" class="btn btn-primary">Daftar Sekarang</button>
+    </form>
+
+    <p class="footer-link">
+      Sudah punya akun? <a href="./login.html">Masuk di sini</a>
+    </p>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./supabase-config.js"></script>
+  <script>
+    sb.auth.getSession().then(({ data: { session } }) => {
+      if (session) window.location.replace('./dashboard.html');
+    });
+
+    const tzSelect = document.getElementById('timezone');
+    const detectedTz = detectBrowserTimezone();
+    const defaultTz = TIMEZONE_OPTIONS.some((t) => t.value === detectedTz) ? detectedTz : 'Asia/Jakarta';
+    populateTimezoneSelect(tzSelect, defaultTz);
+
+    const form = document.getElementById('registerForm');
+    const alertBox = document.getElementById('alertBox');
+    const submitBtn = document.getElementById('submitBtn');
+
+    function showAlert(type, text) {
+      alertBox.className = `alert alert-${type} show`;
+      alertBox.textContent = text;
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      alertBox.classList.remove('show');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Mendaftarkan...';
+
+      const fullName = document.getElementById('fullName').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const timezone = tzSelect.value;
+
+      const { data, error } = await sb.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: new URL('./dashboard.html', window.location.href).href,
+          data: {
+            full_name: fullName,
+            timezone: timezone,
+          },
+        },
+      });
+
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Daftar Sekarang';
+
+      if (error) {
+        showAlert('error', error.message);
+        return;
+      }
+
+      if (data.session) {
+        window.location.href = './dashboard.html';
+      } else {
+        showAlert('success', 'Akun berhasil dibuat! Silakan cek kotak masuk email untuk verifikasi.');
+      }
+    });
+  </script>
+  <script src="./pwa.js"></script>
+</body>
+</html>
