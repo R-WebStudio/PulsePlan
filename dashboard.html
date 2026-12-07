@@ -221,14 +221,20 @@
       addScheduleBtn.disabled = true;
       addScheduleBtn.textContent = 'Menyimpan...';
 
-      const { error } = await sb.from('schedules').insert({
+      const payload = {
         user_id: currentUser.id,
         title,
         schedule_date: scheduleDate,
         schedule_time: scheduleTime,
         notes,
         is_completed: false,
-      });
+      };
+
+      if (scheduleTime) {
+        payload.start_time = scheduleTime;
+      }
+
+      const { error } = await sb.from('schedules').insert(payload);
 
       addScheduleBtn.disabled = false;
       addScheduleBtn.textContent = '+ Tambah Jadwal';
