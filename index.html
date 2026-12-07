@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulsePlan</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#020617" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div style="text-align: center;">
+    <img src="./icons/icon-192.png" alt="Logo PulsePlan" class="app-logo" style="margin: 0 auto 12px;" onerror="this.style.display='none'" />
+    <p style="color: #94a3b8;">Memuat PulsePlan...</p>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./supabase-config.js"></script>
+  <script>
+    async function checkAuth() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) {
+        window.location.replace('./dashboard.html');
+      } else {
+        window.location.replace('./login.html');
+      }
+    }
+    checkAuth();
+  </script>
+  <script src="./pwa.js"></script>
+</body>
+</html>
