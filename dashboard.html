@@ -23,20 +23,242 @@
       <a href="./profile.html" class="btn btn-secondary">Edit Profil</a>
     </div>
 
-    <p style="color: #94a3b8; font-size: 0.9rem; line-height: 1.5;">
-      Autentikasi mandiri berhasil. Halaman jadwal per tanggal dapat dipasang di bagian ini.
-    </p>
+    <div id="alertBox" class="alert alert-error"></div>
+
+    <form id="scheduleForm">
+      <div class="schedule-form-grid">
+        <div class="form-group schedule-form-full" style="margin-bottom: 0;">
+          <label for="scheduleTitle">Judul Jadwal / Aktivitas</label>
+          <input type="text" id="scheduleTitle" required placeholder="Contoh: Rapat tim / Olahraga sore" />
+        </div>
+
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="scheduleDate">Tanggal</label>
+          <input type="date" id="scheduleDate" required />
+        </div>
+
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="scheduleTime">Jam (Opsional)</label>
+          <input type="time" id="scheduleTime" />
+        </div>
+
+        <div class="form-group schedule-form-full" style="margin-bottom: 0;">
+          <label for="scheduleNotes">Catatan (Opsional)</label>
+          <input type="text" id="scheduleNotes" placeholder="Detail singkat atau pengingat" />
+        </div>
+
+        <div class="schedule-form-full">
+          <button type="submit" id="addScheduleBtn" class="btn btn-primary">+ Tambah Jadwal</button>
+        </div>
+      </div>
+    </form>
+
+    <hr />
+
+    <div class="schedule-toolbar">
+      <h2>Daftar Jadwal</h2>
+      <div class="filter-date-wrap">
+        <label for="filterDate" style="font-size: 0.82rem; color: #94a3b8;">Tanggal:</label>
+        <input type="date" id="filterDate" class="filter-date-input" />
+      </div>
+    </div>
+
+    <div id="scheduleList" class="schedule-list">
+      <p class="empty-state">Memuat jadwal...</p>
+    </div>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js"></script>
   <script>
+    let currentUser = null;
+    let activeTimezone = 'Asia/Jakarta';
+
+    const alertBox = document.getElementById('alertBox');
+    const scheduleForm = document.getElementById('scheduleForm');
+    const addScheduleBtn = document.getElementById('addScheduleBtn');
+    const titleInput = document.getElementById('scheduleTitle');
+    const dateInput = document.getElementById('scheduleDate');
+    const timeInput = document.getElementById('scheduleTime');
+    const notesInput = document.getElementById('scheduleNotes');
+    const filterDateInput = document.getElementById('filterDate');
+    const scheduleListEl = document.getElementById('scheduleList');
+
+    function showError(msg) {
+      alertBox.textContent = msg;
+      alertBox.classList.add('show');
+    }
+
+    function clearError() {
+      alertBox.textContent = '';
+      alertBox.classList.remove('show');
+    }
+
+    function getTodayInTimezone(tz) {
+      try {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).formatToParts(new Date());
+        const y = parts.find((p) => p.type === 'year')?.value;
+        const m = parts.find((p) => p.type === 'month')?.value;
+        const d = parts.find((p) => p.type === 'day')?.value;
+        return `${y}-${m}-${d}`;
+      } catch {
+        return new Date().toISOString().slice(0, 10);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function loadSchedules(selectedDate) {
+      if (!currentUser) return;
+      clearError();
+      scheduleListEl.innerHTML = '<p class="empty-state">Memuat jadwal...</p>';
+
+      const { data, error } = await sb
+        .from('schedules')
+        .select('id, title, schedule_date, schedule_time, notes, is_completed')
+        .eq('user_id', currentUser.id)
+        .eq('schedule_date', selectedDate)
+        .order('schedule_time', { ascending: true, nullsFirst: false })
+        .order('created_at', { ascending: true });
+
+      if (error) {
+        showError(`Gagal memuat jadwal: ${error.message}`);
+        scheduleListEl.innerHTML = '<p class="empty-state">Tidak dapat memuat jadwal.</p>';
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        scheduleListEl.innerHTML = `<p class="empty-state">Belum ada jadwal pada tanggal ${escapeHtml(selectedDate)}.</p>`;
+        return;
+      }
+
+      scheduleListEl.innerHTML = data
+        .map((item) => {
+          const timeLabel = item.schedule_time ? `Jam ${item.schedule_time.slice(0, 5)}` : 'Sepanjang hari';
+          const checkedAttr = item.is_completed ? 'checked' : '';
+          const titleClass = item.is_completed ? 'schedule-title done' : 'schedule-title';
+          const notesHtml = item.notes
+            ? `<p class="schedule-notes">${escapeHtml(item.notes)}</p>`
+            : '';
+
+          return `
+            <div class="schedule-item" data-id="${escapeHtml(item.id)}">
+              <div class="schedule-main">
+                <input type="checkbox" class="toggle-complete" ${checkedAttr} aria-label="Tandai selesai" />
+                <div>
+                  <div class="${titleClass}">${escapeHtml(item.title)}</div>
+                  <div class="schedule-meta">${escapeHtml(timeLabel)} · ${escapeHtml(item.schedule_date)}</div>
+                  ${notesHtml}
+                </div>
+              </div>
+              <button type="button" class="btn-delete-sm">Hapus</button>
+            </div>
+          `;
+        })
+        .join('');
+
+      scheduleListEl.querySelectorAll('.schedule-item').forEach((row) => {
+        const id = row.getAttribute('data-id');
+        const checkbox = row.querySelector('.toggle-complete');
+        const deleteBtn = row.querySelector('.btn-delete-sm');
+
+        checkbox.addEventListener('change', async () => {
+          const { error: upErr } = await sb
+            .from('schedules')
+            .update({ is_completed: checkbox.checked, updated_at: new Date().toISOString() })
+            .eq('id', id)
+            .eq('user_id', currentUser.id);
+
+          if (upErr) {
+            showError(`Gagal memperbarui status: ${upErr.message}`);
+            checkbox.checked = !checkbox.checked;
+            return;
+          }
+          await loadSchedules(filterDateInput.value);
+        });
+
+        deleteBtn.addEventListener('click', async () => {
+          deleteBtn.disabled = true;
+          const { error: delErr } = await sb
+            .from('schedules')
+            .delete()
+            .eq('id', id)
+            .eq('user_id', currentUser.id);
+
+          if (delErr) {
+            showError(`Gagal menghapus jadwal: ${delErr.message}`);
+            deleteBtn.disabled = false;
+            return;
+          }
+          await loadSchedules(filterDateInput.value);
+        });
+      });
+    }
+
+    scheduleForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!currentUser) return;
+      clearError();
+
+      const title = titleInput.value.trim();
+      const scheduleDate = dateInput.value;
+      const scheduleTime = timeInput.value || null;
+      const notes = notesInput.value.trim();
+
+      if (!title || !scheduleDate) return;
+
+      addScheduleBtn.disabled = true;
+      addScheduleBtn.textContent = 'Menyimpan...';
+
+      const { error } = await sb.from('schedules').insert({
+        user_id: currentUser.id,
+        title,
+        schedule_date: scheduleDate,
+        schedule_time: scheduleTime,
+        notes,
+        is_completed: false,
+      });
+
+      addScheduleBtn.disabled = false;
+      addScheduleBtn.textContent = '+ Tambah Jadwal';
+
+      if (error) {
+        showError(`Gagal menambah jadwal: ${error.message}`);
+        return;
+      }
+
+      titleInput.value = '';
+      timeInput.value = '';
+      notesInput.value = '';
+      filterDateInput.value = scheduleDate;
+      await loadSchedules(scheduleDate);
+    });
+
+    filterDateInput.addEventListener('change', () => {
+      if (filterDateInput.value) {
+        loadSchedules(filterDateInput.value);
+      }
+    });
+
     async function loadDashboard() {
       const { data: { user } } = await sb.auth.getUser();
       if (!user) {
         window.location.replace('./login.html');
         return;
       }
+
+      currentUser = user;
 
       const { data: profile } = await sb
         .from('profiles')
@@ -45,10 +267,16 @@
         .maybeSingle();
 
       const displayName = profile?.full_name || user.user_metadata?.full_name || user.email;
-      const activeTz = profile?.timezone || user.user_metadata?.timezone || 'Asia/Jakarta';
+      activeTimezone = profile?.timezone || user.user_metadata?.timezone || 'Asia/Jakarta';
 
       document.getElementById('greeting').textContent = `Halo, ${displayName}`;
-      document.getElementById('timezoneText').textContent = `Zona waktu aktif: ${activeTz}`;
+      document.getElementById('timezoneText').textContent = `Zona waktu aktif: ${activeTimezone}`;
+
+      const todayStr = getTodayInTimezone(activeTimezone);
+      dateInput.value = todayStr;
+      filterDateInput.value = todayStr;
+
+      await loadSchedules(todayStr);
     }
 
     loadDashboard();
