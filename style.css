@@ -59,6 +59,12 @@ h1 {
   margin-bottom: 4px;
 }
 
+h2 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+
 .subtitle {
   font-size: 0.875rem;
   color: #94a3b8;
@@ -87,7 +93,8 @@ label {
   margin-bottom: 0;
 }
 
-input, select {
+input,
+select {
   width: 100%;
   background-color: #1e293b;
   border: 1px solid #334155;
@@ -98,7 +105,8 @@ input, select {
   outline: none;
 }
 
-input:focus, select:focus {
+input:focus,
+select:focus {
   border-color: #38bdf8;
 }
 
@@ -218,6 +226,125 @@ hr {
   margin: 24px 0;
 }
 
+/* Fitur jadwal pada dashboard */
+.schedule-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.schedule-form-full {
+  grid-column: 1 / -1;
+}
+
+.schedule-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.schedule-toolbar label {
+  margin-bottom: 0;
+}
+
+.filter-date-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-date-input {
+  width: auto;
+  padding: 7px 10px;
+  font-size: 0.85rem;
+}
+
+.schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.schedule-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.schedule-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+}
+
+.schedule-main input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: #0ea5e9;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.schedule-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.schedule-title.done {
+  text-decoration: line-through;
+  color: #64748b;
+}
+
+.schedule-meta {
+  font-size: 0.78rem;
+  color: #38bdf8;
+  margin-top: 2px;
+}
+
+.schedule-notes {
+  font-size: 0.82rem;
+  color: #94a3b8;
+  margin-top: 4px;
+  white-space: pre-line;
+}
+
+.btn-delete-sm {
+  background: transparent;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #f87171;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-delete-sm:hover {
+  background-color: rgba(239, 68, 68, 0.12);
+}
+
+.empty-state {
+  text-align: center;
+  padding: 24px 12px;
+  color: #94a3b8;
+  font-size: 0.875rem;
+  border: 1px dashed #334155;
+  border-radius: 12px;
+}
+
+/* Tombol instal PWA */
 .pwa-install-btn {
   position: fixed;
   bottom: 20px;
@@ -238,4 +365,10 @@ hr {
 .pwa-install-btn:hover {
   background-color: #38bdf8;
   transform: translateY(-2px);
+}
+
+@media (max-width: 520px) {
+  .schedule-form-grid {
+    grid-template-columns: 1fr;
+  }
 }
